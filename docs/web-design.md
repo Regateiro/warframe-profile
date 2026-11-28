@@ -58,8 +58,8 @@ Key points:
   presenter or view layers.
 - The item database and inventory are loaded once at startup into `DataCache`.
 - Expensive analyses live on `Inventory` (`analysis`, `needed_drops`,
-  `relic_info`, `mastery_report`, `mods_report`, …) and are computed lazily
-  and cached until the inventory object is replaced.
+  `owned_relic_drops`, `relic_info`, `mastery_report`, `mods_report`, …) and
+  are computed lazily and cached until the inventory object is replaced.
 - All game-data text is HTML-escaped before interpolation.
 - The server binds to `127.0.0.1` by default and has no authentication.
 
@@ -335,13 +335,24 @@ Each result is a `<details>` block containing:
      the main blueprint is consumed once.
    - Craftable components expand only when not enough copies are owned.
 2. **Crafting List** — intermediate items that must be built, with needed,
-   owned, and craft count.
-3. **Raw Materials** — aggregated materials with needed/owned and status.
-4. **Farming List** — materials still short.
+   owned, and craft count. An **Owned Relics** cell shows which of the player's
+   relics can drop a matching Prime part.
+3. **Raw Materials** — aggregated requirements with needed/owned/status and
+   owned relic sources for matching Prime parts.
+4. **Farming List** — materials still short, with the same relic-source hint
+   for missing Prime parts.
+
+Relic-source hints use all rewards from relics the player owns, not only parts
+currently listed as missing by the Relics tab. This lets a craft plan show a
+source even when the part is already covered elsewhere in the profile.
 
 The crafting plan is produced by `resolve_tree` → `add_blueprint_requirement`
 → `postprocess_craft_plan`, so intermediate components are decomposed into raw
 materials and blueprint entries are preserved.
+
+Fieldron, Mutagen Mass, and Detonite Injector stay as farmable material leaves
+when they are ingredients; their foundry recipes are not expanded into
+blueprints and sub-materials in a parent item's plan.
 
 Mastery rows link to this page with `/craft?q=<item name>`.
 
@@ -420,8 +431,8 @@ The report combines XP history, ownership, and the crafting tree.
 
 **Unowned items** are split using the full crafting plan:
 
-- **Ready to Build** — a recipe exists and every blueprint + material in the
-  whole tree is owned.
+- **Model/CLI Ready to Build** — a recipe exists and every blueprint + material
+  in the whole tree is owned.
 - **Missing Parts** — everything not ready to build. This covers both items
   with all required blueprints owned but at least one missing material, and
   items with at least one required blueprint missing (or no recipe).
@@ -429,29 +440,48 @@ The report combines XP history, ownership, and the crafting tree.
 Modular component items are not evaluated for Ready to Build, because their
 recipe builds the component rather than assembling the finished modular item;
 they are classified by whether their own blueprint is owned, and appear under
-Missing Parts unless ready to build.
+Missing Parts in the web view.
 
 The readiness plan uses `resolve_tree` (depth 5) +
 `add_blueprint_requirement` + `postprocess_craft_plan`, so it includes
 component blueprints and decomposes intermediate components into materials.
 
-### 9.3 Report sections and ordering
+### 9.3 Web Ready to Build
+
+The web tab extends the strict model/CLI grouping to make farmable-resource
+shortages actionable:
+
+- It lists strictly ready items plus items whose blueprints are owned and whose
+  only missing requirements are farmable materials (`Misc`/`Resources`).
+- Items with a missing blueprint or missing crafted component stay under
+  **Missing Parts**.
+- **Missing Materials to Farm** combines requirements across every item listed
+  on the tab. Each material appears once; total needed is summed across items,
+  current inventory stock is counted once, and only materials whose combined
+  need exceeds owned stock are shown.
+
+### 9.4 Report sections and ordering
 
 | Section | Grouping | Sort |
 |---|---|---|
 | Unmastered Owned Items | Farming tier groups | Tier, then name |
-| Ready to Build | Flat | Name |
-| Missing Parts | Farming tier groups | Tier, then name |
+| Web Ready to Build | Flat, including farmable-material shortages | Name |
+| Web Missing Parts | Farming tier groups, excluding web-ready farmable-only items | Tier, then name |
 
 Every item row has **Item, Category, MR, Source**.  
 “MR” is the item’s mastery-point contribution, not the required mastery rank.
-“Source” is the acquisition hint.
+“Source” is an acquisition hint: known routes are named where available;
+otherwise the label is intentionally broad rather than asserting a specific
+farm location.
 
-### 9.4 Web presentation
+### 9.5 Web presentation
 
 - The subtab bar is shown first; the progression summary sits **below** it.
-- Summary shows: masterable items mastered, unmastered owned, ready to build,
+- Summary shows: masterable items mastered, unmastered owned, blueprints owned,
   missing parts, remaining, and total MR available.
+- The material table aggregates the requirements of the items in the web Ready
+  to Build list, including items whose materials are already owned; it only
+  displays a row when the combined requirement still exceeds inventory stock.
 - Ready to Build and Missing Parts rows link to the Craft tab.
 - Empty states:
   - Ready to Build has a dedicated message.
@@ -480,7 +510,8 @@ Every item row has **Item, Category, MR, Source**.
 ### Display
 
 - Summary: owned unique mods, total owned copies, total missing.
-- Category summary table, sorted by missing count descending.
+- Category summary table, sorted alphabetically; detailed categories follow the
+  in-game category order.
 - One expandable `<details>` per category with **Mod / Rarity / Source**.
 - Empty state: “You have all mods!”
 
@@ -561,25 +592,27 @@ These rules affect more than one tab.
 
 - “In Progress” is now **Unmastered Owned Items**: ownership matters more than
   whether XP has been earned.
-- “Ready to Build” means the complete blueprint + material tree is owned; it is
-  not limited to Primes.
-- “Missing Parts” combines the former Owned Blueprints and Missing Blueprints
-  groups: every item that is not ready to build.
+- The model/CLI Ready to Build section requires the complete blueprint and
+  material tree. The web Ready to Build tab also lists items with all blueprints
+  and components owned when only farmable materials remain.
+- The web Missing Parts tab excludes those farmable-only shortages; other
+  unready items remain there. The CLI report keeps the strict model grouping.
 - An item being crafted is owned (pending result), so it belongs in Unmastered
   Owned Items, not Ready to Build.
 
 ### Ordering
 
 - Tables are sorted deterministically:
-  - Ducats: item name, then part name.
+  - Ducats: displayed part name.
   - Relics overviews: By Relic Age in Lith → Meso → Neo → Axi order; By
     Rarity in Common → Uncommon → Rare order; item/part within each group.
     Parts with no owned relic appear only in the final `No owned relic drops`
     group of an overview, never in a single age/rarity filter.
   - Relics categories: needed rows by item/part; categories by the fixed order.
-  - Mastery: tier/name or name as listed in §9.3.
-  - Mods: category by missing count; mods by name.
-  - Cleanup: category/name (re-buyable, prime variant); name (excess).
+  - Mastery: tier then name for grouped tables; name for flat tables.
+  - Mods: summary categories alphabetically; category sections in game order;
+    mods by name.
+  - Cleanup: name for all tables.
 
 ---
 

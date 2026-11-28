@@ -645,6 +645,13 @@ class Inventory:
         return relics
 
     @cached_property
+    def owned_relic_drops(self) -> dict[str, list[tuple[str, int, str, str]]]:
+        """Owned relic sources for every Prime reward, whether needed or not."""
+        from warframe_profile.model.relics import build_owned_relic_drops
+
+        return build_owned_relic_drops(self.item_data, self)
+
+    @cached_property
     def required_parts(self) -> list[tuple[dict, dict, int, int]]:
         """Prime part requirements shared by relic and missing-part views."""
         from warframe_profile.model.relics import _iter_required_parts

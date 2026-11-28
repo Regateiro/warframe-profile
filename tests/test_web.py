@@ -312,8 +312,59 @@ def test_render_mastery_ready_lists_craftable_items():
 def test_render_mastery_ready_shows_empty_state():
     page = render_mastery_ready(_mastery_report())
 
-    assert "Nothing is ready to build" in page
+    assert "No items have all their blueprints yet" in page
     assert "/mastery/missing-parts" in page
+
+
+def test_blueprint_owned_items_are_listed_as_ready_and_removed_from_missing_parts():
+    item = MasteryRow(
+        name="Cedo Prime",
+        category="Primary",
+        mr=14,
+        source="Relics",
+    )
+    report = _mastery_report()
+    report.blueprint_owned_rows = [item]
+    report.material_totals = [
+        SimpleNamespace(
+            material="Fieldron",
+            needed=2,
+            owned=1,
+            missing=1,
+        )
+    ]
+
+    ready = render_mastery_ready(report)
+    missing = render_mastery_missing_parts(report)
+
+    assert "Cedo Prime" in ready
+    assert "Fieldron" in ready
+    assert "Cedo Prime" not in missing
+
+
+def test_render_mastery_ready_shows_missing_material_breakdown():
+    report = _mastery_report()
+    report.blueprint_owned_rows = [
+        MasteryRow(name="Cedo Prime", category="Primary", mr=14, source="Relics")
+    ]
+    report.material_totals = [
+        SimpleNamespace(
+            material="Fieldron",
+            needed=4,
+            owned=1,
+            missing=3,
+        )
+    ]
+
+    page = render_mastery_ready(report)
+
+    assert "Missing Materials to Farm" in page
+    assert "Fieldron" in page
+    assert ">4</td>" in page
+    assert ">1</td>" in page
+    assert ">3</td>" in page
+    assert page.count(">Fieldron<") == 1
+    assert "To Farm" in page
 
 
 def test_ducats_rejects_removed_subpaths():
@@ -796,3 +847,62 @@ def test_render_craft_result_opens_exact_match():
 
     assert "<details open>" in exact
     assert "<details open>" not in partial
+
+
+def test_crafting_list_is_alphabetical_and_shows_owned_relic_drops():
+    plan = SimpleNamespace(
+        name="Ash Prime",
+        category="Warframes",
+        tree=SimpleNamespace(nodes=[]),
+        requirements={},
+        craftables={
+            "z": {
+                "name": "Zephyr Prime Chassis",
+                "quantity": 1,
+                "owned": 0,
+                "num_crafts": 1,
+            },
+            "a": {
+                "name": "Ash Prime Chassis",
+                "quantity": 1,
+                "owned": 0,
+                "num_crafts": 1,
+            },
+        },
+    )
+    owned_relic_drops = {
+        "Ash Prime Chassis Blueprint": [("Lith A1", 2, "Lith", "Common")]
+    }
+
+    page = render_craft_result("Ash Prime", [plan], owned_relic_drops)
+
+    assert page.index("Ash Prime Chassis") < page.index("Zephyr Prime Chassis")
+    assert "Lith A1 x2" in page
+    assert "Owned Relics" in page
+
+
+def test_prime_parts_in_raw_materials_show_owned_relics():
+    plan = SimpleNamespace(
+        name="Steflos Prime",
+        category="Primary",
+        tree=SimpleNamespace(nodes=[]),
+        requirements={
+            "/Lotus/Types/Recipes/SteflosPrimeBarrel": {
+                "name": "Steflos Prime Barrel",
+                "quantity": 1,
+                "owned": 0,
+            }
+        },
+        craftables={},
+    )
+
+    page = render_craft_result(
+        "Steflos Prime",
+        [plan],
+        {"Steflos Prime Barrel": [("Axi S21", 21, "Axi", "Rare")]},
+    )
+
+    assert "Crafting List" not in page
+    assert "Axi S21 x21" in page
+    assert page.count("Axi S21 x21") == 2
+    assert "Owned Relics" in page

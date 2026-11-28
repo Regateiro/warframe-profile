@@ -42,8 +42,8 @@ _FRAME_LIKE_CATEGORIES: frozenset[str] = frozenset(
 #: Categories for prime weapons (Tier 5).
 _PRIME_WEAPON_CATEGORIES: frozenset[str] = frozenset({"Primary", "Secondary", "Melee"})
 
-#: Categories for market-buyable weapons.
-_MARKET_WEAPON_CATEGORIES: frozenset[str] = frozenset(
+#: Weapon categories eligible for the generic Market-blueprint fallback.
+_WEAPON_CATEGORIES: frozenset[str] = frozenset(
     {
         "Primary",
         "Secondary",
@@ -51,6 +51,10 @@ _MARKET_WEAPON_CATEGORIES: frozenset[str] = frozenset(
         "Arch-Gun",
     }
 )
+
+# Categories used for raw materials that can be farmed directly or crafted
+# from farmable resources (for example Fieldron, Neurodes, and Orokin Cells).
+_FARMABLE_MATERIAL_CATEGORIES: frozenset[str] = frozenset({"Misc", "Resources"})
 
 # ---------------------------------------------------------------------------
 # Tier definitions — ordered easiest → hardest
@@ -202,7 +206,7 @@ _UN_SOURCE_MAP: list[tuple[str, str]] = [
     ("/Lasria/", "1999"),
     ("/Conclave/", "Conclave"),
     ("/Vehicles/Hoverboard", "Fortuna (Ventkids)"),
-    ("/Sentinels/SentinelWeapons", "Market"),
+    ("/Sentinels/SentinelWeapons", "Sentinel companion"),
     ("StalkerTwo", "Stalker"),
 ]
 
@@ -210,6 +214,67 @@ _UN_SOURCE_MAP: list[tuple[str, str]] = [
 _NAME_SOURCE_MAP: dict[str, str] = {
     "Excalibur Umbra": "Quest (The Second Dream)",
     "Wolf Sledge": "Nightwave",
+    "Excalibur": "Ambulas (Pluto)",
+    "Mag": "The Sergeant (Phobos)",
+    "Volt": "Tenno Lab (Dojo)",
+    "Frost": "Lech Kril (Mars)",
+    "Ember": "Sargas Ruk (Saturn)",
+    "Rhino": "Jackal (Venus)",
+    "Loki": "Hyena Pack (Neptune)",
+    "Saryn": "Kela De Thaym (Sedna)",
+    "Trinity": "Ambulas (Pluto)",
+    "Ash": "Grineer Manics",
+    "Banshee": "Tenno Lab (Dojo)",
+    "Nova": "Raptor (Europa)",
+    "Nyx": "Phorid Assassination",
+    "Vauban": "Nightwave",
+    "Zephyr": "Tenno Lab (Dojo)",
+    "Nezha": "Tenno Lab (Dojo)",
+    "Hydroid": "Vay Hek (Earth)",
+    "Mesa": "Mutalist Alad V",
+    "Nekros": "Lephantis (Deimos)",
+    "Valkyr": "Alad V (Jupiter)",
+    "Mirage": "Quest (Hidden Messages)",
+    "Limbo": "Quest (The Limbo Theorem)",
+    "Chroma": "Quest (The New Strange)",
+    "Equinox": "Tyl Regor (Uranus)",
+    "Ivara": "Spy Mission Rotations",
+    "Titania": "Quest (The Silver Grove)",
+    "Inaros": "Quest (Sands of Inaros)",
+    "Atlas": "Jordas Golem (Eris)",
+    "Wukong": "Tenno Lab (Dojo)",
+    "Octavia": "Quest (Octavia's Anthem)",
+    "Harrow": "Kuva Fortress / Defection / Quest",
+    "Gara": "Cetus Bounties",
+    "Khora": "Sanctuary Onslaught",
+    "Revenant": "Cetus Bounties",
+    "Garuda": "Fortuna Bounties",
+    "Baruuk": "Vox Solaris (Fortuna)",
+    "Hildryn": "Exploiter Orb / Vox Solaris (Fortuna)",
+    "Wisp": "Ropalolyst (Jupiter)",
+    "Gauss": "Kappa (Sedna)",
+    "Grendel": "Arbitrations (Vitus Essence)",
+    "Protea": "Granum Void (Deadlock Protocol)",
+    "Xaku": "Deimos Bounties",
+    "Lavos": "Entrati (Deimos)",
+    "Sevagoth": "Void Storms",
+    "Yareli": "Quest (The Waverider)",
+    "Caliban": "Narmer Bounties",
+    "Styanax": "Kahl's Garrison",
+    "Voruna": "Conjunction Survival (Lua)",
+    "Kullervo": "Duviri (Kullervo's Hold)",
+    "Citrine": "Tyana Pass (Mars)",
+    "Dagath": "Dojo Research",
+    "Qorvex": "Cavia (Deimos)",
+    "Dante": "Entrati Labs (Deimos)",
+    "Jade": "Ascension (Jupiter)",
+    "Koumei": "Saya's Visions (Cetus)",
+    "Cyte-09": "Hollvania Bounties",
+    "Nautilus": "Railjack (Corpus Proxima)",
+    "Oxylus": "Solaris United (Fortuna)",
+    "Djinn": "Dojo Research",
+    "Braton Vandal": "Elite Sanctuary Onslaught",
+    "Lato Vandal": "Elite Sanctuary Onslaught",
 }
 
 #: Item names that are daily tribute rewards.
@@ -278,6 +343,14 @@ def _source_by_unique_name(un: str) -> str | None:
             return source
     if "/MoaPets/" in un and "Weapon" in un:
         return "Fortuna (Solaris)"
+    if "/MoaPets/" in un or "/ZanukaPets/" in un:
+        return "Legs (Fortuna)"
+    if "/CreaturePets/" in un:
+        return "Son (Deimos)"
+    if "/KubrowPet/" in un:
+        return "Incubator (Kubrow egg)"
+    if "/CatbrowPet/" in un:
+        return "Incubator (Kavat genetic code)"
     if "OperatorAmplifiers" in un and "Barrel" in un:
         return "Fortuna (Vox Solaris)" if "CorpAmp" in un else "Cetus (Quills)"
     return None
@@ -285,6 +358,8 @@ def _source_by_unique_name(un: str) -> str | None:
 
 def _source_by_name(name: str) -> str | None:
     """Determine source from *name* patterns and known quest rewards."""
+    if name == "<ARCHWING> Odonata":
+        return "Quest (The Archwing)"
     if name.startswith("Dex "):
         return "Daily Tribute"
     if name.startswith("MK1-"):
@@ -303,18 +378,28 @@ def _source_by_name(name: str) -> str | None:
 
 
 def _source_by_category(item: dict) -> str:
-    """Determine source from item category and prime status."""
-    if item.get("isPrime"):
-        return "Relics"
+    """Return a cautious acquisition hint when no specific source is known."""
     cat = item.get("category", "")
+    if cat == "Warframes":
+        return (
+            "Market blueprint; farm components"
+            if item.get("bpCost") is not None
+            else "Farm / quest / vendor"
+        )
+    if cat in _WEAPON_CATEGORIES:
+        return (
+            "Market Blueprint (Credits)"
+            if item.get("bpCost") is not None
+            else "Drops / special source"
+        )
     if cat in ("Sentinels", "Pets"):
-        return "Market"
+        return (
+            "Market Blueprint (Credits)"
+            if item.get("bpCost") is not None
+            else "Various sources"
+        )
     if cat in _ARCHWING_CATEGORIES:
         return "Dojo Research"
-    if cat == "Warframes":
-        return "Market"
-    if cat in _MARKET_WEAPON_CATEGORIES:
-        return "Market"
     return "Various"
 
 
@@ -328,16 +413,19 @@ def _item_source(item: dict) -> str:
     if source:
         return source
 
+    if item.get("isPrime"):
+        return "Relics"
+
+    source = _source_by_name(name)
+    if source:
+        return source
+
     source = _source_by_unique_name(un)
     if source:
         return source
 
     if _is_necramech(item):
         return "Deimos (Necraloid)"
-
-    source = _source_by_name(name)
-    if source:
-        return source
 
     return _source_by_category(item)
 
@@ -598,6 +686,20 @@ class MasterySection:
         return sum(row.mr for row in self.rows)
 
 
+@dataclass(frozen=True)
+class MasteryMaterialTotal:
+    """Combined material requirement for all items on the Ready to Build tab."""
+
+    material: str
+    needed: int
+    owned: int
+
+    @property
+    def missing(self) -> int:
+        """Return the amount still needed."""
+        return max(0, self.needed - self.owned)
+
+
 @dataclass
 class MasteryReport:
     """Complete mastery progression report shared by the CLI and web views."""
@@ -607,6 +709,8 @@ class MasteryReport:
     sections: list[MasterySection] = field(default_factory=list)
     remaining: int = 0
     total_mr: int = 0
+    material_totals: list[MasteryMaterialTotal] = field(default_factory=list)
+    blueprint_owned_rows: list[MasteryRow] = field(default_factory=list)
 
     @property
     def percent(self) -> int:
@@ -675,6 +779,61 @@ def build_mastery_report(item_data: ItemData, inventory: Inventory) -> MasteryRe
         owned_blueprints + missing_blueprints,
         key=lambda pair: (pair[1], pair[0].get("name") or ""),
     )
+    blueprint_owned_rows: list[MasteryRow] = []
+    materials_by_key: dict[str, dict] = {}
+
+    def include_material_requirements(item: dict) -> None:
+        """Aggregate farmable materials needed for one listed item."""
+        requirements = _craft_requirements(item, item_data, inventory)
+        if requirements is None:
+            return
+        for key, value in requirements.items():
+            if is_blueprint_un(key):
+                continue
+            material = item_data.item(key) or item_data.item_index.get(key.lower())
+            if not material or material.get("category") not in _FARMABLE_MATERIAL_CATEGORIES:
+                continue
+            total = materials_by_key.setdefault(
+                key.casefold(),
+                {"name": value["name"], "needed": 0, "owned": value["owned"]},
+            )
+            total["needed"] += value["quantity"]
+            total["owned"] = max(total["owned"], value["owned"])
+
+    for item, _ in ready_to_build:
+        include_material_requirements(item)
+
+    for item, _ in owned_blueprints:
+        if _is_modular_component(item):
+            continue
+        requirements = _craft_requirements(item, item_data, inventory)
+        if requirements is None:
+            continue
+        only_farmable_shortages = True
+        has_shortage = False
+        for key, value in requirements.items():
+            if is_blueprint_un(key) or value["owned"] >= value["quantity"]:
+                continue
+            has_shortage = True
+            material = item_data.item(key) or item_data.item_index.get(key.lower())
+            if not material or material.get("category") not in _FARMABLE_MATERIAL_CATEGORIES:
+                only_farmable_shortages = False
+                break
+        if only_farmable_shortages and has_shortage:
+            blueprint_owned_rows.append(_mastery_row(item))
+            include_material_requirements(item)
+
+    material_totals = [
+        MasteryMaterialTotal(
+            material=value["name"],
+            needed=value["needed"],
+            owned=value["owned"],
+        )
+        for value in materials_by_key.values()
+        if value["needed"] > value["owned"]
+    ]
+    material_totals.sort(key=lambda row: row.material.casefold())
+    blueprint_owned_rows.sort(key=lambda row: row.name.casefold())
     sections = [
         MasterySection(
             header="UNMASTERED OWNED ITEMS",
@@ -703,4 +862,6 @@ def build_mastery_report(item_data: ItemData, inventory: Inventory) -> MasteryRe
         sections=sections,
         remaining=remaining,
         total_mr=sum(section.mr for section in sections),
+        material_totals=material_totals,
+        blueprint_owned_rows=blueprint_owned_rows,
     )

@@ -363,6 +363,19 @@ def _build_reward_index(
     return index
 
 
+def build_owned_relic_drops(
+    item_data: ItemData,
+    inventory: Inventory,
+) -> dict[str, list[tuple[str, int, str, str]]]:
+    """Map every Prime relic reward to the owned relics that can drop it.
+
+    Unlike :func:`build_needed_drops`, this includes rewards already owned or
+    not part of the current missing-parts report, for craft-plan source hints.
+    """
+    all_relics = [item for item in item_data.items if item.get("category") == "Relics"]
+    return _build_reward_index(inventory, all_relics)
+
+
 def _process_needed_part(
     part: dict,
     info: dict,

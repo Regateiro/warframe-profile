@@ -403,34 +403,60 @@ def _tree_html(tree) -> str:
     return "".join(_node_html(node) for node in tree.nodes)
 
 
-def _craft_summary_html(requirements: dict, craftables: dict) -> str:
+def _craft_summary_html(
+    requirements: dict,
+    craftables: dict,
+    owned_relic_drops=None,
+) -> str:
     """Render aggregated crafting list, raw materials, and farming tables."""
     parts = []
 
-    craft_list = sorted(craftables.values(), key=lambda x: x["name"])
+    def part_key(name: str) -> str:
+        return name.casefold().removesuffix(" blueprint")
+
+    relics_by_part = {}
+    for reward_name, drops in (owned_relic_drops or {}).items():
+        for name in {reward_name.casefold(), part_key(reward_name)}:
+            relics_by_part.setdefault(name, []).extend(drops)
+
+    def relic_cell(name: str) -> str:
+        drops = relics_by_part.get(name.casefold()) or relics_by_part.get(part_key(name))
+        if not drops:
+            return '<span class="dim">—</span>'
+        source_counts = {}
+        for relic_name, count, _, _ in drops:
+            source_counts[relic_name] = source_counts.get(relic_name, 0) + count
+        sources = ", ".join(
+            f"{relic_name} x{count}" for relic_name, count in sorted(source_counts.items())
+        )
+        return _esc(sources)
+
+    craft_list = sorted(craftables.values(), key=lambda x: x["name"].casefold())
     craft_list = [c for c in craft_list if c["quantity"] > c["owned"]]
     if craft_list:
         rows = "".join(
             f"<tr><td>{_esc(c['name'])}</td>"
             f'<td class="num">{c["quantity"]}</td>'
             f'<td class="num">{c["owned"]}</td>'
-            f'<td class="num">{c["num_crafts"]}</td></tr>'
+            f'<td class="num">{c["num_crafts"]}</td>'
+            f"<td>{relic_cell(c['name'])}</td></tr>"
             for c in craft_list
         )
         parts.append(f"""<h2>Crafting List</h2>
 <table><thead><tr><th>Item</th><th class='num'>Needed</th><th class='num'>Owned</th>
-<th class='num'>Crafts</th></tr></thead><tbody>{rows}</tbody></table>""")
+<th class='num'>Crafts</th><th>Owned Relics</th></tr></thead><tbody>{rows}</tbody></table>""")
 
     mat_rows = "".join(
         f"<tr><td>{_esc(info['name'])}</td>"
         f'<td class="num">{info["quantity"]}</td>'
         f'<td class="num">{info["owned"]}</td>'
-        f'<td class="num">{_status_tag(info["owned"], info["quantity"])}</td></tr>'
-        for info in sorted(requirements.values(), key=lambda x: x["name"])
+        f'<td class="num">{_status_tag(info["owned"], info["quantity"])}</td>'
+        f"<td>{relic_cell(info['name'])}</td></tr>"
+        for info in sorted(requirements.values(), key=lambda x: x["name"].casefold())
     )
     parts.append(f"""<h2>Raw Materials</h2>
 <table><thead><tr><th>Material</th><th class='num'>Needed</th>
-<th class='num'>Owned</th><th class='num'>Status</th></tr></thead>
+<th class='num'>Owned</th><th class='num'>Status</th><th>Owned Relics</th></tr></thead>
 <tbody>{mat_rows}</tbody></table>""")
 
     farm_items = [
@@ -440,7 +466,7 @@ def _craft_summary_html(requirements: dict, craftables: dict) -> str:
             "owned": info["owned"],
             "missing": max(0, info["quantity"] - info["owned"]),
         }
-        for info in sorted(requirements.values(), key=lambda x: x["name"])
+        for info in sorted(requirements.values(), key=lambda x: x["name"].casefold())
         if max(0, info["quantity"] - info["owned"]) > 0
     ]
     if farm_items:
@@ -448,12 +474,13 @@ def _craft_summary_html(requirements: dict, craftables: dict) -> str:
             f"<tr><td>{_esc(fi['name'])}</td>"
             f'<td class="num">{fi["needed"]}</td>'
             f'<td class="num">{fi["owned"]}</td>'
-            f'<td class="num red">{fi["missing"]}</td></tr>'
+            f'<td class="num red">{fi["missing"]}</td>'
+            f"<td>{relic_cell(fi['name'])}</td></tr>"
             for fi in farm_items
         )
         parts.append(f"""<h2>Farming List</h2>
 <table><thead><tr><th>Material</th><th class='num'>Needed</th>
-<th class='num'>Owned</th><th class='num'>To Farm</th></tr></thead>
+<th class='num'>Owned</th><th class='num'>To Farm</th><th>Owned Relics</th></tr></thead>
 <tbody>{fr}</tbody></table>""")
 
     return "".join(parts)
@@ -485,7 +512,9 @@ def render_ducats(data) -> str:
         f'<td class="num">x{info["count"]}</td>'
         f'<td class="num">{info["ducats"]}</td>'
         f'<td class="num">{info["count"] * info["ducats"]}</td></tr>'
-        for (item, part), info in sorted(sell.items())
+        for (item, part), info in sorted(
+            sell.items(), key=lambda entry: part_label(*entry[0]).casefold()
+        )
     )
     content = f"""<h2>Sell for Ducats</h2>
 <table><thead><tr><th>Part</th><th class='num'>Qty</th>
@@ -546,7 +575,7 @@ def _needed_parts_table(rows, *, show_type: bool = False) -> str:
         f'<td class="num">x{n.missing}</td>'
         f'<td class="num">{n.ducats or ""}</td>'
         f"<td>{_needed_drops_cell(drops)}</td></tr>"
-        for n, drops in sorted(rows, key=lambda row: (row[0].item_name, row[0].part_type))
+        for n, drops in sorted(rows, key=lambda row: row[0].part_name.casefold())
     )
     return f"""<table><thead><tr><th>Part</th><th>Item</th>{type_head}<th class='num'>Need</th>
 <th class='num'>Duc</th><th>Owned Relic Drops</th></tr></thead>
@@ -723,7 +752,7 @@ def render_relics_needed(needed, category_slug: str) -> str:
             f'<td class="num">x{n.missing}</td>'
             f'<td class="num">{n.ducats or ""}</td>'
             f"<td>{_drops_cell(n)}</td></tr>"
-            for n in items
+            for n in sorted(items, key=lambda part: part.part_name.casefold())
         )
         parts.append(f"""<h2>{_esc(label)} &mdash; Needed Prime Parts</h2>
 <table><thead><tr><th>Part</th><th>Item</th><th class='num'>Need</th>
@@ -740,7 +769,10 @@ def render_relics_safe(needed, relics) -> str:
     """Render the Relics — Safe-to-Spam view (relics safe to crack)."""
     parts = []
 
-    safe = [r for r in relics if r.safe and r.count > 0]
+    safe = sorted(
+        (r for r in relics if r.safe and r.count > 0),
+        key=lambda relic: relic.name.casefold(),
+    )
     if safe:
         rows = "".join(
             f"<tr><td>{_esc(r.name)}</td><td>{_esc(r.tier)}</td>"
@@ -778,7 +810,7 @@ def render_craft(query: str = "", error: str | None = None) -> str:
     return _page("Craft", content, "craft")
 
 
-def render_craft_result(query: str, plans: list) -> str:
+def render_craft_result(query: str, plans: list, owned_relic_drops=None) -> str:
     """Render search results as expandable crafting trees with summaries."""
     lines = []
     query_norm = query.strip().lower()
@@ -789,7 +821,8 @@ def render_craft_result(query: str, plans: list) -> str:
             f"""<details{" open" if exact else ""}>
 <summary style="font-size:1rem">{_esc(plan.name)}
 <span class="dim">({_esc(plan.category)})</span></summary>
-<div class="tree">{tree}</div>{_craft_summary_html(plan.requirements, plan.craftables)}</details>"""
+<div class="tree">{tree}</div>
+{_craft_summary_html(plan.requirements, plan.craftables, owned_relic_drops)}</details>"""
         )
 
     content = f"""
@@ -815,6 +848,7 @@ def render_weapon_chains(
     all_requirements: dict,
     all_craftables: dict,
     shown: int,
+    owned_relic_drops=None,
 ) -> str:
     """Render the Weapon Chains tab from prepared chain view models."""
     if shown == 0:
@@ -831,10 +865,11 @@ def render_weapon_chains(
         parts.append(
             f"""<details>
 <summary>{_esc(" → ".join(names))}</summary>
-<div class="tree">{tree}</div>{_craft_summary_html(plan.requirements, plan.craftables)}</details>"""
+<div class="tree">{tree}</div>
+{_craft_summary_html(plan.requirements, plan.craftables, owned_relic_drops)}</details>"""
         )
 
-    parts.append(_craft_summary_html(all_requirements, all_craftables))
+    parts.append(_craft_summary_html(all_requirements, all_craftables, owned_relic_drops))
     return _page("Weapon Chains", "".join(parts), "weapon-chains")
 
 
@@ -867,7 +902,7 @@ def _mastery_table(rows, link_craft: bool = False) -> str:
         f"<td>{html.escape(row.category)}</td>"
         f'<td class="num">{row.mr:,}</td>'
         f"<td>{html.escape(row.source)}</td></tr>"
-        for row in rows
+        for row in sorted(rows, key=lambda row: row.name.casefold())
     )
     return f"""<table><thead><tr><th>Item</th><th>Category</th>
 <th class='num'>MR</th><th>Source</th></tr></thead><tbody>{body}</tbody></table>"""
@@ -876,40 +911,48 @@ def _mastery_table(rows, link_craft: bool = False) -> str:
 def _mastery_summary(report) -> str:
     """Render the shared progression summary shown below every subtab."""
     owned_items, ready_to_build, missing_parts = report.sections
+    blueprint_owned = len(report.blueprint_owned_rows)
     return f"""<h2>Summary</h2>
 <p>{report.mastered:,} / {report.total:,} masterable items mastered
    ({report.percent}%)</p>
 <p>{owned_items.count} unmastered owned
-   &middot; {ready_to_build.count} ready to build
-   &middot; {missing_parts.count} missing parts
+   &middot; {ready_to_build.count + blueprint_owned} blueprints owned
+   &middot; {max(0, missing_parts.count - blueprint_owned)} missing parts
    &middot; {report.remaining} remaining</p>
 <p>~{report.total_mr:,} MR available from unmastered items</p>"""
 
 
-def _mastery_section_body(section) -> str:
+def _mastery_section_body(section, *, rows=None, description: str | None = None) -> str:
     """Render one mastery section, optionally grouped by farming tier."""
-    if not section.rows:
+    display_rows = section.rows if rows is None else rows
+    if not display_rows:
         return '<div class="flash">No items in this section.</div>'
 
     parts = []
-    if section.desc:
-        parts.append(f'<p class="dim">{html.escape(section.desc)}</p>')
+    desc = section.desc if description is None else description
+    if desc:
+        parts.append(f'<p class="dim">{html.escape(desc)}</p>')
     parts.append(
-        f"<p>{section.count} item{'s' if section.count != 1 else ''} &mdash; ~{section.mr:,} MR</p>"
+        f"<p>{len(display_rows)} item{'s' if len(display_rows) != 1 else ''} "
+        f"&mdash; ~{sum(row.mr for row in display_rows):,} MR</p>"
     )
 
     if not section.group_by_tier:
-        parts.append(_mastery_table(section.rows, link_craft=section.link_craft))
+        parts.append(_mastery_table(display_rows, link_craft=section.link_craft))
         return "".join(parts)
 
     for group in section.tier_groups:
+        group_rows = [row for row in group.rows if row in display_rows]
+        if not group_rows:
+            continue
         parts.append(f"<h3>{html.escape(group.label)}</h3>")
         if group.desc:
             parts.append(f'<p class="dim">{html.escape(group.desc)}</p>')
         parts.append(
-            f"<p>{group.count} item{'s' if group.count != 1 else ''} &mdash; ~{group.mr:,} MR</p>"
+            f"<p>{len(group_rows)} item{'s' if len(group_rows) != 1 else ''} "
+            f"&mdash; ~{sum(row.mr for row in group_rows):,} MR</p>"
         )
-        parts.append(_mastery_table(group.rows, link_craft=section.link_craft))
+        parts.append(_mastery_table(group_rows, link_craft=section.link_craft))
     return "".join(parts)
 
 
@@ -926,21 +969,43 @@ def render_mastery_owned_items(report) -> str:
 
 
 def render_mastery_ready(report) -> str:
-    """Render the Ready to Build subtab (masterable items craftable now)."""
+    """Render items with owned blueprints and any materials still to farm."""
     section = report.sections[1]
-    if section.rows:
-        body = f"<h2>Ready to Build</h2>{_mastery_section_body(section)}"
+    listed_rows = section.rows + report.blueprint_owned_rows
+    if listed_rows:
+        body = (
+            "<h2>Ready to Build</h2>"
+            + _mastery_section_body(
+                section,
+                rows=listed_rows,
+                description="All blueprints are owned; any missing materials are listed below.",
+            )
+        )
     else:
         body = (
-            '<div class="flash">Nothing is ready to build right now \u2014 '
-            "masterable items appear here when all blueprints and materials are owned.</div>"
+            '<div class="flash">No items have all their blueprints yet.</div>'
         )
+    if report.material_totals:
+        rows = "".join(
+            f"<tr><td>{html.escape(row.material)}</td>"
+            f'<td class="num">{row.needed}</td>'
+            f'<td class="num">{row.owned}</td>'
+            f'<td class="num red">{row.missing}</td></tr>'
+            for row in sorted(report.material_totals, key=lambda row: row.material.casefold())
+        )
+        body += f"""<h2>Missing Materials to Farm</h2>
+<p class="dim">Totals combine all items on this list; owned materials are counted once.</p>
+<table><thead><tr><th>Material</th><th class='num'>Needed</th>
+<th class='num'>Owned</th><th class='num'>To Farm</th></tr></thead><tbody>{rows}</tbody></table>"""
     return _mastery_page(report, "ready", "Mastery — Ready to Build", body)
 
 
 def render_mastery_missing_parts(report) -> str:
     """Render the Missing Parts subtab (not ready to build)."""
-    body = f"<h2>Missing Parts</h2>{_mastery_section_body(report.sections[2])}"
+    blueprint_owned_names = {row.name for row in report.blueprint_owned_rows}
+    section = report.sections[2]
+    remaining_rows = [row for row in section.rows if row.name not in blueprint_owned_names]
+    body = f"<h2>Missing Parts</h2>{_mastery_section_body(section, rows=remaining_rows)}"
     return _mastery_page(report, "missing-parts", "Mastery — Missing Parts", body)
 
 
@@ -970,7 +1035,7 @@ def render_mods(report) -> str:
         f"<tr><td>{html.escape(cat.name)}</td>"
         f'<td class="num">{cat.owned}</td>'
         f'<td class="num">{cat.missing}</td></tr>'
-        for cat in sorted(report.categories, key=lambda c: c.missing, reverse=True)
+        for cat in sorted(report.categories, key=lambda c: c.name.casefold())
     )
     parts.append(f"""<h2>Missing Mods by Category</h2>
 <table><thead><tr><th>Category</th><th class='num'>Owned</th>
@@ -981,7 +1046,7 @@ def render_mods(report) -> str:
             f"<tr><td>{html.escape(row.name)}</td>"
             f"<td>{html.escape(row.rarity)}</td>"
             f"<td>{html.escape(row.source)}</td></tr>"
-            for row in cat.rows
+            for row in sorted(cat.rows, key=lambda row: row.name.casefold())
         )
         parts.append(f"""<details>
 <summary>{html.escape(cat.name)}
@@ -1011,7 +1076,7 @@ def render_cleanup_rebuy(sellable) -> str:
             f"<tr><td>{_esc(s.name)}</td><td>{_esc(s.category)}</td>"
             f"<td>{_esc(s.buy_type)}</td>"
             f"<td>{_esc(s.rare_component) if s.rare_component else '—'}</td></tr>"
-            for s in sellable
+            for s in sorted(sellable, key=lambda item: item.name.casefold())
         )
         parts.append(f"""<h2>Market Re-Buyable Equipment (safe to sell)</h2>
 <p class="dim" style="margin:-4px 0 8px;font-size:0.8rem">
@@ -1034,7 +1099,7 @@ def render_cleanup_sell(owned_prime_pairs) -> str:
     if owned_prime_pairs:
         rows = "".join(
             f"<tr><td>{_esc(name)}</td><td>{_esc(cat)}</td><td>{_esc(prime_name)}</td></tr>"
-            for name, cat, prime_name in sorted(owned_prime_pairs, key=lambda x: (x[1], x[0]))
+            for name, cat, prime_name in sorted(owned_prime_pairs, key=lambda x: x[0].casefold())
         )
         parts.append(f"""<h2>Items to Sell (Own Prime Variant)</h2>
 <table><thead><tr><th>Item</th><th>Category</th><th>Prime Variant</th></tr></thead>
@@ -1057,7 +1122,7 @@ def render_cleanup_excess(excess_items) -> str:
             f'<td class="num">{e.owned}</td>'
             f'<td class="num">{e.sell}</td>'
             f"<td>{_esc(e.builds)}</td></tr>"
-            for e in excess_items
+            for e in sorted(excess_items, key=lambda item: item.name.casefold())
         )
         parts.append(f"""<h2>Excess Blueprints &amp; Components</h2>
 <p class="dim" style="margin:-4px 0 8px;font-size:0.8rem">

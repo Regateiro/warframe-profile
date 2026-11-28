@@ -1,6 +1,7 @@
 """Tests for the ``update`` merge pipeline and download retries."""
 
 import lzma
+import struct
 
 import pytest
 
@@ -103,6 +104,24 @@ def test_download_de_index_parses_compressed_index(monkeypatch):
         "ExportWeapons_en.json": "ExportWeapons_en.json!00_weapons",
         "ExportRecipes_en.json": "ExportRecipes_en.json!00_recipes",
     }
+
+
+def test_download_de_index_ignores_declared_size(monkeypatch):
+    """DE's index declares its size *and* ends with an end-of-stream marker.
+
+    Some liblzma builds (CPython on Windows) reject that redundancy, so the
+    header size must be ignored in favour of the end-of-stream marker.
+    """
+    data = b"ExportWeapons_en.json!00_weapons\n"
+    payload = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE))
+    # Mark a deliberately wrong uncompressed size so decoding fails unless the
+    # header size is replaced with "unknown".
+    payload[5:13] = struct.pack("<Q", len(data) + 1)
+    monkeypatch.setattr(update, "download_bytes", lambda _url: bytes(payload))
+
+    index = update.download_de_index("en")
+
+    assert index == {"ExportWeapons_en.json": "ExportWeapons_en.json!00_weapons"}
 
 
 def test_normalize_de_manifest_converts_official_list():

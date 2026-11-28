@@ -1,6 +1,6 @@
 # Warframe Profile
 
-A command-line toolkit for analyzing your Warframe prime-part inventory.
+A command-line toolkit and local web UI for analyzing your Warframe inventory.
 Cross-reference your in-game inventory against the official item database to
 decide what to build, what to sell for ducats at Baro Ki'Teer, and what
 materials you still need to farm.
@@ -9,8 +9,12 @@ materials you still need to farm.
 
 | Command | Description |
 |---|---|
+| `serve` (default) | Start the local web UI |
 | `ducats` | Prime-part / ducats analysis — shows owned, buildable, and partial items with surplus ducat values |
-| `craft`  | Interactive crafting-tree browser — resolves full dependency trees for any item |
+| `relics` | Owned relics that can drop missing Prime parts, grouped by age, rarity, or equipment category |
+| `craft` | Crafting-tree browser for any item, with owned relic sources for Prime parts; `--weapon-chain` shows weapon upgrade chains |
+| `mastery` | Mastery progression, unmastered owned items, build readiness, and missing parts |
+| `mods` | Missing mods with acquisition hints |
 | `cleanup` | Inventory cleanup — lists weapons safe to sell (re-buyable or replaced by a Prime variant) |
 | `update` | Download and merge the latest DE export + WFCD item database |
 
@@ -233,10 +237,10 @@ reachable from the same machine. Pass `--host 0.0.0.0` (or set
 `WARFRAME_WEB_HOST`) to expose it on the network; the UI has no
 authentication, so only do that on a trusted network. Opening a matching
 `http://localhost:<port>/` URL is printed at startup.
-Every CLI analysis has a matching web tab: ducats, relics, crafting,
-weapon chains, mastery progression, missing mods, and cleanup. They use the
-same model functions and derived state as the CLI — including
-mastered-but-sold items — so both show the same recommendations.
+Every analysis command has a matching web tab: ducats, relics, crafting,
+weapon chains, mastery progression, missing mods, and cleanup. They share
+the same inventory model and derived ownership state, including
+mastered-but-sold items.
 The **Refresh Inventory** button re-scans the game and reloads the page you
 are currently viewing; any expanded crafting results stay open. A dismissible
 notification confirms a successful refresh. If the game isn't running, the
@@ -279,8 +283,8 @@ The analysis shows:
 - **Ready to Build** — Primes whose every part is owned, including finished
   Prime weapons consumed by akimbo variants (e.g. two Magnus Prime for
   Akmagnus Prime). An item only counts as buildable when those sub-crafts
-  can actually be made from owned parts. Shown in the CLI report and under
-  the web **Mastery → Ready to Build** subtab.
+  can actually be made from owned parts. This is shown in the CLI Prime report;
+  the web Mastery tab tracks all masterable equipment separately.
 - **Crafting** — items currently in the foundry. Their blueprint and parts
   are already committed, so they are counted separately rather than as
   owned or buildable.
@@ -294,11 +298,13 @@ In the web UI the **Ducats** tab shows the sell-for-ducats list.
 
 The web **Mastery** tab is split into **Unmastered Owned Items**, **Ready to
 Build**, and **Missing Parts** subtabs, with the progression summary shown
-below them. All three are driven by masterable items, not just Primes: Ready
-to Build means every blueprint and material in the crafting tree is owned;
-Missing Parts covers everything not ready to build, whether a blueprint or
-material is still missing. Owned items with 0 XP count as unmastered owned
-items, and item names link to the Craft tab for their full breakdown.
+below them. All three are driven by masterable items, not just Primes. Ready
+to Build includes items whose blueprints and components are owned and which
+either have all materials or are missing only farmable materials. The tab
+shows a combined per-material total to farm, counting current stock once.
+Items missing blueprints or crafted components remain under Missing Parts.
+Owned items with 0 XP count as unmastered owned items, and item names link to
+the Craft tab for their full breakdown.
 
 ### Crafting tree browser
 

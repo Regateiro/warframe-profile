@@ -196,6 +196,28 @@ def download_json_with_retry(url: str, attempts: int = 3, backoff: float = 1.5) 
     return _retry_call(lambda: download_json(url), url, attempts, backoff)
 
 
+def _decompress_index(raw: bytes) -> bytes:
+    """Decompress the LZMA-compressed DE export index.
+
+    DE publishes the index in LZMA-alone format: the 13-byte header declares
+    the uncompressed size, but the stream is also terminated with an
+    end-of-stream marker.  liblzma builds that validate both reject the
+    redundancy as corrupt input — notably the build bundled with CPython on
+    Windows.  Fall back to marking the size as unknown so decoding relies on
+    the end-of-stream marker instead.
+    """
+    try:
+        return lzma.decompress(raw)
+    except lzma.LZMAError:
+        # LZMA-alone header: 1 props byte, 4 dictionary-size bytes, then 8
+        # uncompressed-size bytes (all 0xFF means "unknown").  XZ streams are
+        # self-describing and must not be rewritten.
+        if len(raw) < 13 or raw.startswith(b"\xfd7zXZ\x00"):
+            raise
+        patched = raw[:5] + b"\xff" * 8 + raw[13:]
+        return lzma.decompress(patched, format=lzma.FORMAT_ALONE)
+
+
 def download_de_index(language: str = DE_LANGUAGE) -> dict[str, str]:
     """Download DE's compressed export index.
 
@@ -207,7 +229,7 @@ def download_de_index(language: str = DE_LANGUAGE) -> dict[str, str]:
 
     def parse_index() -> dict[str, str]:
         raw = download_bytes(url)
-        text = lzma.decompress(raw).decode("utf-8")
+        text = _decompress_index(raw).decode("utf-8")
         index: dict[str, str] = {}
         for line in text.splitlines():
             line = line.strip()

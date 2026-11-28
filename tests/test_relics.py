@@ -5,7 +5,7 @@ from warframe_profile.model.analysis import (
     build_relics_map,
 )
 from warframe_profile.model.data import Inventory, ItemData
-from warframe_profile.model.relics import _reward_names_for_part
+from warframe_profile.model.relics import _reward_names_for_part, build_owned_relic_drops
 
 _VALKYR = "/Lotus/Powersuits/Berserker/ValkyrPrime"
 _CHASSIS = "/Lotus/Types/Recipes/WarframeRecipes/ValkyrPrimeChassisComponent"
@@ -94,6 +94,22 @@ def test_needed_drops_match_warframe_relic_rewards():
     drop = needed[0]
     assert drop.part_name == "Valkyr Prime Chassis Blueprint"
     assert drop.drops == [("Axi V10", 1, "Axi", "Rare")]
+
+
+def test_owned_relic_sources_include_already_owned_prime_parts():
+    items = _items()
+    inventory = {
+        "MiscItems": [
+            {"ItemType": _RELIC, "ItemCount": 1},
+            {"ItemType": _CHASSIS, "ItemCount": 1},
+        ]
+    }
+    item_data, state = _state(items, inventory)
+
+    assert build_needed_drops(item_data, state) == []
+    assert build_owned_relic_drops(item_data, state) == {
+        "Valkyr Prime Chassis Blueprint": [("Axi V10", 1, "Axi", "Rare")]
+    }
 
 
 def _nautilus_items() -> list[dict]:

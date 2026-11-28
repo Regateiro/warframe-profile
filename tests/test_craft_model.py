@@ -1,5 +1,7 @@
 """Tests for crafting-plan blueprint visibility and foundry-aware colours."""
 
+import pytest
+
 from warframe_profile.model.craft_model import CraftNode
 from warframe_profile.model.data import Inventory, ItemData
 from warframe_profile.view import report
@@ -86,6 +88,68 @@ def test_craft_plan_shows_owned_root_blueprint():
         ("Test Weapon Blueprint", 1),
         ("Orokin Cell", 2),
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "unique_name", "blueprint"),
+    [
+        (
+            "Fieldron",
+            "/Lotus/Types/Items/Research/EnergyComponent",
+            "/Lotus/Types/Items/Research/EnergyComponentBlueprint",
+        ),
+        (
+            "Mutagen Mass",
+            "/Lotus/Types/Items/Research/BioComponent",
+            "/Lotus/Types/Items/Research/BioComponentBlueprint",
+        ),
+        (
+            "Detonite Injector",
+            "/Lotus/Types/Items/Research/ChemComponent",
+            "/Lotus/Types/Items/Research/ChemComponentBlueprint",
+        ),
+    ],
+)
+def test_invasion_research_resources_stay_as_materials(name, unique_name, blueprint):
+    item_data = ItemData.from_raw(
+        {
+            "items": [
+                {
+                    "uniqueName": _ROOT,
+                    "name": "Test Weapon",
+                    "category": "Primary",
+                    "_source": "weapons",
+                },
+                {
+                    "uniqueName": unique_name,
+                    "name": name,
+                    "category": "Resources",
+                    "_source": "resources",
+                },
+            ],
+            "recipes": {
+                _ROOT_BLUEPRINT: {
+                    "resultType": _ROOT,
+                    "ingredients": [{"ItemType": unique_name, "ItemCount": 2}],
+                    "num": 1,
+                    "consumeOnUse": True,
+                },
+                blueprint: {
+                    "resultType": unique_name,
+                    "ingredients": [{"ItemType": _MATERIAL, "ItemCount": 10}],
+                    "num": 1,
+                    "consumeOnUse": True,
+                },
+            },
+            "dict": {},
+        }
+    )
+
+    plan = item_data.craft_plan(_ROOT, Inventory({}, item_data), max_depth=3)
+
+    assert plan.requirements[unique_name.lower()]["name"] == name
+    assert blueprint.lower() not in plan.requirements
+    assert plan.craftables == {}
 
 
 def test_craft_plan_shows_owned_intermediate_blueprint():

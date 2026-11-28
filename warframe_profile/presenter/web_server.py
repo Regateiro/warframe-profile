@@ -328,7 +328,7 @@ class WarframeHandler(http.server.BaseHTTPRequestHandler):
                 item_data.craft_plan(match["uniqueName"], inventory, max_depth=3)
                 for match in matches[:5]
             ]
-            self._html(200, render_craft_result(query, plans))
+            self._html(200, render_craft_result(query, plans, inventory.owned_relic_drops))
         else:
             self._html(
                 200,
@@ -349,7 +349,13 @@ class WarframeHandler(http.server.BaseHTTPRequestHandler):
         ]
         self._html(
             200,
-            render_weapon_chains(chain_views, requirements, craftables, shown),
+            render_weapon_chains(
+                chain_views,
+                requirements,
+                craftables,
+                shown,
+                inventory.owned_relic_drops,
+            ),
         )
 
     def _handle_mastery(self, subpath: str):

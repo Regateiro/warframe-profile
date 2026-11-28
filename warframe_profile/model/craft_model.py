@@ -138,9 +138,21 @@ class CraftPlan:
 
 
 def _is_resource_transform(recipe: dict) -> bool:
-    """Return ``True`` if the recipe key ends with ``ResourceBlueprint``."""
+    """Whether a recipe produces a material rather than an intermediate part.
+
+    Research faction resources have dedicated foundry recipes, but are used as
+    farmable materials by other recipes. Keep them as material requirements
+    instead of expanding them into their own blueprints and ingredients.
+    """
     key = recipe.get("_recipeKey", "")
-    return key.endswith("ResourceBlueprint")
+    return key.endswith(
+        (
+            "ResourceBlueprint",
+            "EnergyComponentBlueprint",
+            "BioComponentBlueprint",
+            "ChemComponentBlueprint",
+        )
+    )
 
 
 def should_expand(
