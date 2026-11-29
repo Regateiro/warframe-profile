@@ -75,6 +75,17 @@ def test_owned_zero_xp_item_is_unmastered_owned():
     assert [item["name"] for item, _ in in_progress] == ["Cedo Prime"]
 
 
+def test_inventory_owned_item_is_excluded_from_missing_parts():
+    report = _report(
+        {"MiscItems": [{"ItemType": _ITEM["uniqueName"], "ItemCount": 1}]},
+        _recipe(),
+        [_ITEM, _MATERIAL_ITEM],
+    )
+
+    assert [row.name for row in report.sections[0].rows] == ["Cedo Prime"]
+    assert report.sections[2].rows == []
+
+
 def test_unowned_item_without_blueprint_is_missing_blueprints():
     total, mastered, ready, owned_blueprints, missing, in_progress = _analyze({})
 
@@ -137,9 +148,7 @@ def test_report_excludes_items_with_missing_components_from_ready_material_list(
         "category": "Primary",
     }
     recipe = _recipe()
-    recipe[_BLUEPRINT]["ingredients"].append(
-        {"ItemType": component["uniqueName"], "ItemCount": 1}
-    )
+    recipe[_BLUEPRINT]["ingredients"].append({"ItemType": component["uniqueName"], "ItemCount": 1})
     report = _report(
         {"Recipes": [{"ItemType": _BLUEPRINT, "ItemCount": 1}]},
         recipe,
@@ -159,9 +168,7 @@ def test_invasion_resources_are_aggregated_as_farmable_materials():
     }
     fieldron_blueprint = "/Lotus/Types/Items/Research/EnergyComponentBlueprint"
     recipes = _recipe()
-    recipes[_BLUEPRINT]["ingredients"].append(
-        {"ItemType": fieldron["uniqueName"], "ItemCount": 2}
-    )
+    recipes[_BLUEPRINT]["ingredients"].append({"ItemType": fieldron["uniqueName"], "ItemCount": 2})
     recipes[fieldron_blueprint] = {
         "resultType": fieldron["uniqueName"],
         "ingredients": [{"ItemType": _MATERIAL, "ItemCount": 10}],
@@ -179,6 +186,36 @@ def test_invasion_resources_are_aggregated_as_farmable_materials():
     assert totals["Fieldron"].owned == 0
     assert totals["Fieldron"].missing == 2
     assert "Fieldron Blueprint" not in totals
+
+
+def test_forma_is_aggregated_as_a_farmable_material():
+    forma = {
+        "uniqueName": "/Lotus/Types/Items/MiscItems/Forma",
+        "name": "Forma",
+        "category": "Misc",
+        "_source": "resources",
+    }
+    forma_blueprint = "/Lotus/Types/Recipes/Components/FormaBlueprint"
+    recipes = _recipe()
+    recipes[_BLUEPRINT]["ingredients"].append({"ItemType": forma["uniqueName"], "ItemCount": 1})
+    recipes[forma_blueprint] = {
+        "resultType": forma["uniqueName"],
+        "ingredients": [{"ItemType": _MATERIAL, "ItemCount": 10}],
+        "num": 1,
+        "consumeOnUse": True,
+    }
+
+    report = _report(
+        {"Recipes": [{"ItemType": _BLUEPRINT, "ItemCount": 1}]},
+        recipes,
+        [_ITEM, _MATERIAL_ITEM, forma],
+    )
+
+    totals = {row.material: row for row in report.material_totals}
+    assert totals["Forma"].needed == 1
+    assert totals["Forma"].owned == 0
+    assert totals["Forma"].missing == 1
+    assert "Forma Blueprint" not in totals
 
 
 def test_report_aggregates_shared_material_needs_across_ready_items():

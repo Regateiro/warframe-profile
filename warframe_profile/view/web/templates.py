@@ -81,6 +81,11 @@ _PAGE_STYLES = f"""<style>
   .tab-bar a {{ padding: 4px 12px; border-radius: 4px; text-decoration: none;
                background: #161b22; color: #8b949e; font-size: 0.85rem; }}
   .tab-bar a.active {{ background: #1f6feb; color: #fff; }}
+  .wishlist-toggle {{ min-width: 32px; padding: 2px 10px; font-size: 1rem; line-height: 1; }}
+  .wishlist-column {{ width: 1%; white-space: nowrap; text-align: center; }}
+  .craft-result {{ margin: 4px 0; }}
+  .craft-result details {{ margin: 0; }}
+  .craft-wishlist-toggle {{ position: static; margin-left: 8px; vertical-align: middle; }}
   input, select, button {{ background: #161b22; border: 1px solid #30363d;
           color: #c9d1d9; padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; }}
   button {{ cursor: pointer; }}
@@ -237,7 +242,7 @@ def _refresh_actions() -> str:
     )
 
 
-def _page(title: str, content: str, active: str) -> str:
+def _page(title: str, content: str, active: str, scripts: str = "") -> str:
     """Wrap *content* in the full HTML page layout with nav, styles, and title."""
     tabs = [
         ("home", "Home", "/"),
@@ -265,6 +270,7 @@ def _page(title: str, content: str, active: str) -> str:
 {_NOTICE_JS}
 {_REFRESH_PROGRESS_JS}
 {_DETAILS_STATE_JS}
+{scripts}
 </body>
 </html>"""
 
@@ -290,6 +296,168 @@ _MASTERY_SUBTABS = [
     ("ready", "Ready to Build", "/mastery/ready"),
     ("missing-parts", "Missing Parts", "/mastery/missing-parts"),
 ]
+
+_CRAFT_SUBTABS = [
+    ("search", "Search & Craft", "/craft"),
+    ("wishlist", "Wishlist", "/craft/wishlist"),
+]
+
+_WISHLIST_JS = """<script>
+(() => {
+  const storageKey = "warframe-profile:craft-wishlist";
+  const readWishlist = () => {
+    try {
+      const value = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      return Array.isArray(value)
+        ? [...new Set(value.filter((item) => typeof item === "string"))]
+        : [];
+    } catch (error) {
+      return [];
+    }
+  };
+  const saveWishlist = (items) => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(items));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  };
+  const updateButtons = () => {
+    const saved = new Set(readWishlist());
+    document.querySelectorAll("[data-wishlist-item]").forEach((button) => {
+      const added = saved.has(button.dataset.wishlistItem);
+      button.textContent = added ? "−" : "+";
+      const name = button.dataset.wishlistName || "item";
+      const label = added ? `Remove ${name} from wishlist` : `Add ${name} to wishlist`;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", String(added));
+    });
+  };
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-wishlist-item]");
+    if (!button) return;
+    if (button.closest("summary")) event.preventDefault();
+    const items = readWishlist();
+    const id = button.dataset.wishlistItem;
+    const next = items.includes(id) ? items.filter((item) => item !== id) : [...items, id];
+    if (!saveWishlist(next)) {
+      const status = document.getElementById("wishlist-status");
+      if (status) status.textContent = "Could not save the wishlist in this browser.";
+      return;
+    }
+    updateButtons();
+    const status = document.getElementById("wishlist-status");
+    if (status) {
+      status.textContent = next.includes(id) ? "Added to wishlist." : "Removed from wishlist.";
+    }
+  });
+  updateButtons();
+
+  const root = document.getElementById("wishlist-content");
+  if (!root) return;
+  const status = document.getElementById("wishlist-status");
+  const render = async () => {
+    const ids = readWishlist();
+    root.replaceChildren();
+    if (!ids.length) {
+      root.textContent = "Your wishlist is empty. Search for an item in Craft and add it here.";
+      root.className = "flash";
+      return;
+    }
+    root.className = "";
+    status.textContent = "Loading current crafting requirements...";
+    const params = new URLSearchParams();
+    ids.forEach((id) => params.append("item", id));
+    try {
+      const response = await fetch("/craft/wishlist-data?" + params.toString());
+      if (!response.ok) throw new Error("Could not load wishlist requirements.");
+      const items = await response.json();
+      const validIds = new Set(items.map((item) => item.uniqueName));
+      const unavailable = ids.filter((id) => !validIds.has(id)).length;
+
+      const itemHeading = document.createElement("h2");
+      itemHeading.textContent = "Wishlist Items";
+      root.append(itemHeading);
+      const itemList = document.createElement("ul");
+      itemList.style.cssText = "margin:0 0 16px 20px;line-height:1.8";
+      items.forEach((item) => {
+        const row = document.createElement("li");
+        row.append(document.createTextNode(item.name + " "));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+          saveWishlist(readWishlist().filter((id) => id !== item.uniqueName));
+          render();
+        });
+        row.append(remove);
+        itemList.append(row);
+      });
+      root.append(itemList);
+
+      const totals = new Map();
+      items.forEach((item) => item.entries.forEach((entry) => {
+        const total = totals.get(entry.key) || {
+          name: entry.name, kind: entry.kind, needed: 0, owned: entry.owned
+        };
+        total.needed += entry.quantity;
+        total.owned = Math.max(total.owned, entry.owned);
+        totals.set(entry.key, total);
+      }));
+      const rows = [...totals.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry) => ({...entry, missing: Math.max(0, entry.needed - entry.owned)}));
+      const toFarmCount = rows.filter((entry) => entry.missing > 0).length;
+      const heading = document.createElement("h2");
+      heading.textContent = "Blueprints & Materials";
+      root.append(heading);
+      if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "dim";
+        empty.textContent = "No additional blueprints or materials are required.";
+        root.append(empty);
+      } else {
+        const table = document.createElement("table");
+        const head = document.createElement("thead");
+        head.innerHTML =
+          "<tr><th>Blueprint / Material</th><th>Type</th>" +
+          "<th class=\\"num\\">Needed</th><th class=\\"num\\">Owned</th>" +
+          "<th class=\\"num\\">To Farm</th></tr>";
+        table.append(head);
+        const body = document.createElement("tbody");
+        rows.forEach((entry) => {
+          const row = document.createElement("tr");
+          [entry.name, entry.kind, entry.needed, entry.owned, entry.missing]
+            .forEach((value, index) => {
+            const cell = document.createElement("td");
+            cell.textContent = String(value);
+            if (index >= 2) {
+              const farmClass = index === 4 ? (entry.missing === 0 ? " green" : " red") : "";
+              cell.className = "num" + farmClass;
+            }
+            row.append(cell);
+          });
+          body.append(row);
+        });
+        table.append(body);
+        root.append(table);
+      }
+      const itemStatus = unavailable
+        ? `${unavailable} saved item${unavailable === 1 ? " is" : "s are"} no longer ` +
+          "in the item database. "
+        : "";
+      status.textContent = itemStatus +
+        `${items.length} item${items.length === 1 ? "" : "s"} in your wishlist; ` +
+        `${toFarmCount} resource${toFarmCount === 1 ? "" : "s"} to farm.`;
+    } catch (error) {
+      status.textContent = error.message || "Could not load wishlist requirements.";
+    }
+  };
+  render();
+})();
+</script>"""
 
 #: Preferred tab order for needed-drop categories; unknown categories follow
 #: alphabetically. Safe-to-Spam is always first.
@@ -444,7 +612,8 @@ def _craft_summary_html(
         )
         parts.append(f"""<h2>Crafting List</h2>
 <table><thead><tr><th>Item</th><th class='num'>Needed</th><th class='num'>Owned</th>
-<th class='num'>Crafts</th><th>Owned Relics</th></tr></thead><tbody>{rows}</tbody></table>""")
+<th class='num'>Crafts</th><th>Owned Relics</th></tr></thead>
+<tbody>{rows}</tbody></table>""")
 
     mat_rows = "".join(
         f"<tr><td>{_esc(info['name'])}</td>"
@@ -802,37 +971,77 @@ def render_relics_safe(needed, relics) -> str:
 def render_craft(query: str = "", error: str | None = None) -> str:
     """Render the Craft tab with the search form and an optional error message."""
     error_html = f'<p class="red">{html.escape(error)}</p>' if error else ""
-    content = f"""<form method="get" action="/craft" style="margin-bottom:16px">
+    content = (
+        _subtab_bar(_CRAFT_SUBTABS, "search")
+        + f"""
+<form method="get" action="/craft" style="margin-bottom:16px">
   <input type="text" name="q" placeholder="Search items..."
          value="{html.escape(query, quote=True)}" style="width:300px">
   <button type="submit">Search</button>
 </form>{error_html}"""
+    )
     return _page("Craft", content, "craft")
 
 
-def render_craft_result(query: str, plans: list, owned_relic_drops=None) -> str:
+def render_craft_wishlist() -> str:
+    """Render the localStorage-backed wishlist and its live materials table."""
+    content = (
+        _subtab_bar(_CRAFT_SUBTABS, "wishlist")
+        + '<p id="wishlist-status" class="dim" role="status" aria-live="polite"></p>'
+        + '<div id="wishlist-content"></div>'
+    )
+    return _page("Craft — Wishlist", content, "craft", _WISHLIST_JS)
+
+
+def render_craft_result(
+    query: str,
+    plans: list,
+    owned_relic_drops=None,
+    item_unique_names: list[str] | None = None,
+) -> str:
     """Render search results as expandable crafting trees with summaries."""
     lines = []
     query_norm = query.strip().lower()
-    for plan in plans:
+    item_unique_names = item_unique_names or []
+    for index, plan in enumerate(plans):
         exact = plan.name.lower() == query_norm
         tree = _tree_html(plan.tree)
+        wishlist_button = ""
+        if index < len(item_unique_names):
+            item_id = html.escape(item_unique_names[index], quote=True)
+            item_name = html.escape(plan.name, quote=True)
+            label = f"Add {item_name} to wishlist"
+            wishlist_button = (
+                '<button type="button" class="wishlist-toggle craft-wishlist-toggle" '
+                f'data-wishlist-item="{item_id}" data-wishlist-name="{item_name}" '
+                f'aria-pressed="false" aria-label="{label}" title="{label}">+</button>'
+            )
+        summary = _craft_summary_html(
+            plan.requirements,
+            plan.craftables,
+            owned_relic_drops,
+        )
         lines.append(
-            f"""<details{" open" if exact else ""}>
+            f"""<div class="craft-result">
+<details{" open" if exact else ""}>
 <summary style="font-size:1rem">{_esc(plan.name)}
-<span class="dim">({_esc(plan.category)})</span></summary>
+<span class="dim">({_esc(plan.category)})</span>{wishlist_button}</summary>
 <div class="tree">{tree}</div>
-{_craft_summary_html(plan.requirements, plan.craftables, owned_relic_drops)}</details>"""
+{summary}</details></div>"""
         )
 
-    content = f"""
+    content = (
+        _subtab_bar(_CRAFT_SUBTABS, "search")
+        + f"""
 <form method="get" action="/craft" style="margin-bottom:16px">
   <input type="text" name="q" placeholder="Search items..."
          value="{html.escape(query, quote=True)}" style="width:300px">
   <button type="submit">Search</button>
 </form>
+<p id="wishlist-status" class="dim" role="status" aria-live="polite"></p>
 <div>{"".join(lines)}</div>"""
-    return _page(f"Craft: {query}", content, "craft")
+    )
+    return _page(f"Craft: {query}", content, "craft", _WISHLIST_JS)
 
 
 # ---------------------------------------------------------------------------
@@ -897,15 +1106,29 @@ def _mastery_table(rows, link_craft: bool = False) -> str:
         href = html.escape(f"/craft?q={quote_plus(row.name)}", quote=True)
         return f'<a href="{href}">{name}</a>'
 
+    def _wishlist_cell(row) -> str:
+        unique_name = getattr(row, "unique_name", "")
+        if not unique_name:
+            return '<td class="wishlist-column"></td>'
+        item_id = html.escape(unique_name, quote=True)
+        item_name = html.escape(row.name, quote=True)
+        label = f"Add {item_name} to wishlist"
+        return (
+            '<td class="wishlist-column"><button type="button" class="wishlist-toggle" '
+            f'data-wishlist-item="{item_id}" data-wishlist-name="{item_name}" '
+            f'aria-pressed="false" aria-label="{label}" title="{label}">+</button></td>'
+        )
+
     body = "".join(
         f"<tr><td>{_name_cell(row)}</td>"
         f"<td>{html.escape(row.category)}</td>"
         f'<td class="num">{row.mr:,}</td>'
-        f"<td>{html.escape(row.source)}</td></tr>"
+        f"<td>{html.escape(row.source)}</td>{_wishlist_cell(row)}</tr>"
         for row in sorted(rows, key=lambda row: row.name.casefold())
     )
     return f"""<table><thead><tr><th>Item</th><th>Category</th>
-<th class='num'>MR</th><th>Source</th></tr></thead><tbody>{body}</tbody></table>"""
+<th class='num'>MR</th><th>Source</th><th class="wishlist-column">Wishlist</th></tr></thead>
+<tbody>{body}</tbody></table>"""
 
 
 def _mastery_summary(report) -> str:
@@ -959,7 +1182,7 @@ def _mastery_section_body(section, *, rows=None, description: str | None = None)
 def _mastery_page(report, active: str, title: str, body: str) -> str:
     """Wrap a mastery subtab in the subtab bar and shared summary."""
     content = _subtab_bar(_MASTERY_SUBTABS, active) + _mastery_summary(report) + body
-    return _page(title, content, "mastery")
+    return _page(title, content, "mastery", _WISHLIST_JS)
 
 
 def render_mastery_owned_items(report) -> str:
@@ -973,18 +1196,13 @@ def render_mastery_ready(report) -> str:
     section = report.sections[1]
     listed_rows = section.rows + report.blueprint_owned_rows
     if listed_rows:
-        body = (
-            "<h2>Ready to Build</h2>"
-            + _mastery_section_body(
-                section,
-                rows=listed_rows,
-                description="All blueprints are owned; any missing materials are listed below.",
-            )
+        body = "<h2>Ready to Build</h2>" + _mastery_section_body(
+            section,
+            rows=listed_rows,
+            description="All blueprints are owned; any missing materials are listed below.",
         )
     else:
-        body = (
-            '<div class="flash">No items have all their blueprints yet.</div>'
-        )
+        body = '<div class="flash">No items have all their blueprints yet.</div>'
     if report.material_totals:
         rows = "".join(
             f"<tr><td>{html.escape(row.material)}</td>"

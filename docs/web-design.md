@@ -110,6 +110,8 @@ clients that send neither header (e.g. `curl`) are allowed.
 | `/relics/rarity/<common\|uncommon\|rare>` | One drop rarity |
 | `/relics/needed/<category-slug>` | Needed drops for one item type |
 | `/craft?q=…` | Craft search / results |
+| `/craft/wishlist` | Browser-local crafting wishlist and farm table |
+| `/craft/wishlist-data?item=…` | Current plans for saved unique item names (JSON) |
 | `/weapon-chains` | Weapon upgrade chains |
 | `/mastery` | Mastery — **Unmastered Owned Items** (default) |
 | `/mastery/ready` | Mastery — Ready to Build |
@@ -313,6 +315,7 @@ For each Prime item and each tradable part:
 ## 7. Craft
 
 **Route:** `/craft?q=<query>`
+**Subtabs:** Search & Craft · Wishlist.
 
 ### Search
 
@@ -323,6 +326,28 @@ For each Prime item and each tradable part:
 - The first **5** matches are rendered.
 - Exact matches are expanded by default; other results are collapsed.
 - No matches → form with an inline error.
+- Each result can be added to or removed from the Wishlist subtab.
+- Each Craft result has a wishlist toggle beside its item name. The **+ / −**
+  button is accessible by an item-specific label and stays synchronized with
+  every other toggle for that item.
+
+### Wishlist
+
+**Path:** `/craft/wishlist`
+
+- Selected item unique names are stored in browser `localStorage`; no wishlist
+  data is written to the profile or sent to the server for storage.
+- The page requests fresh crafting plans for saved items, so owned counts use
+  the current inventory each time the Wishlist is opened.
+- The blueprints/materials table aggregates quantities by item unique name across the
+  wishlist, including fully owned rows. Owned stock is counted once (the
+  maximum stock reported by the per-item plans), and **To Farm** is
+  `max(0, total needed - owned)`.
+- Recipe-bearing resources such as Forma are classified as materials, rather
+  than parts, and show their needed/owned totals even when no additional copies
+  need farming.
+- The item list supports removing entries. Unknown items after an item database
+  change are reported but do not prevent the remaining wishlist from loading.
 
 ### Result rendering
 
@@ -350,9 +375,10 @@ The crafting plan is produced by `resolve_tree` → `add_blueprint_requirement`
 → `postprocess_craft_plan`, so intermediate components are decomposed into raw
 materials and blueprint entries are preserved.
 
-Fieldron, Mutagen Mass, and Detonite Injector stay as farmable material leaves
-when they are ingredients; their foundry recipes are not expanded into
-blueprints and sub-materials in a parent item's plan.
+Forma, Fieldron, Mutagen Mass, and Detonite Injector stay as farmable material
+leaves when they are ingredients; their foundry recipes are not expanded into
+blueprints and sub-materials in a parent item's plan. This keeps them visible
+as material totals on Mastery → Ready to Build.
 
 Mastery rows link to this page with `/craft?q=<item name>`.
 
@@ -421,10 +447,11 @@ The report combines XP history, ownership, and the crafting tree.
 
 - Owned, but not mastered.
 - Includes owned items at **0 XP** and partially leveled items.
-- Ownership comes from equipment/modular/pet/vehicle sections, pending foundry
-  results, and assembled `ModularParts`.
-- `MiscItems` is deliberately excluded: a loose modular component (e.g. an
-  unassembled K-Drive deck) does not make the masterable item owned.
+- Non-modular items count as owned when their unique name has an inventory
+  copy, is in an equipment/pet/vehicle section, or is pending in the foundry.
+- Loose modular components in `MiscItems` do not count as assembled items; a
+  modular part only counts as owned when an assembled item references it in
+  `ModularParts`.
 - Modular component items (K-Drive/Zaw/Kitgun components, Amp parts, pet parts)
   count as owned only when an assembled item references them in
   `ModularParts`.

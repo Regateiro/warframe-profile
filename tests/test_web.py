@@ -26,6 +26,7 @@ from warframe_profile.view.web.templates import (
     relic_category_tabs,
     render_cleanup_rebuy,
     render_craft_result,
+    render_craft_wishlist,
     render_ducats,
     render_home,
     render_mastery_missing_parts,
@@ -298,12 +299,17 @@ def test_render_mastery_ready_lists_craftable_items():
         category="Secondary",
         mr=14,
         source="Market",
+        unique_name="/Lotus/Weapons/Tenno/Riot848",
     )
 
     page = render_mastery_ready(_mastery_report(ready_rows=[item]))
 
     assert "Riot-848" in page
     assert 'href="/craft?q=Riot-848"' in page
+    assert 'data-wishlist-item="/Lotus/Weapons/Tenno/Riot848"' in page
+    assert 'class="wishlist-toggle"' in page
+    assert 'class="wishlist-column">Wishlist</th>' in page
+    assert ".wishlist-column { width: 1%; white-space: nowrap; text-align: center; }" in page
     assert "/mastery/missing-parts" in page
     assert 'class="active">Ready to Build' in page
     assert "Nothing is ready to build" not in page
@@ -795,8 +801,15 @@ def test_render_mastery_missing_parts_links_rows_to_craft():
         category="Melee",
         mr=14,
         source="Market",
+        unique_name="/Lotus/Weapons/Tenno/SilvaAegisPrime",
     )
-    missing_blueprint = MasteryRow(name="Lato Prime", category="Secondary", mr=14, source="Void")
+    missing_blueprint = MasteryRow(
+        name="Lato Prime",
+        category="Secondary",
+        mr=14,
+        source="Void",
+        unique_name="/Lotus/Weapons/Tenno/LatoPrime",
+    )
     report = MasteryReport(
         total=2,
         mastered=0,
@@ -826,7 +839,9 @@ def test_render_mastery_missing_parts_links_rows_to_craft():
 
     assert 'href="/craft?q=Silva+%26+Aegis+Prime"' in page
     assert "Silva &amp; Aegis Prime" in page
+    assert 'data-wishlist-item="/Lotus/Weapons/Tenno/SilvaAegisPrime"' in page
     assert 'href="/craft?q=Lato+Prime"' in page
+    assert 'data-wishlist-item="/Lotus/Weapons/Tenno/LatoPrime"' in page
     assert 'class="active">Missing Parts' in page
     assert "/mastery/missing-parts" in page
 
@@ -847,6 +862,107 @@ def test_render_craft_result_opens_exact_match():
 
     assert "<details open>" in exact
     assert "<details open>" not in partial
+
+
+def test_craft_results_can_add_items_to_the_wishlist():
+    item = {
+        "uniqueName": "/Lotus/Weapons/Tenno/LatoPrime",
+        "name": "Lato Prime",
+        "category": "Secondary",
+    }
+    item_data = ItemData.from_raw({"items": [item], "recipes": {}, "dict": {}})
+    plan = item_data.craft_plan(item["uniqueName"], Inventory({}, item_data))
+
+    page = render_craft_result("Lato", [plan], item_unique_names=[item["uniqueName"]])
+
+    assert "<details open>" not in page
+    assert 'data-wishlist-item="/Lotus/Weapons/Tenno/LatoPrime"' in page
+    assert 'class="wishlist-toggle craft-wishlist-toggle"' in page
+    assert 'button.textContent = added ? "−" : "+";' in page
+    assert "/craft/wishlist" in page
+
+
+def test_craft_wishlist_toggle_is_next_to_result_name_not_in_tables():
+    plan = SimpleNamespace(
+        name="Sample Weapon",
+        category="Primary",
+        tree=SimpleNamespace(nodes=[]),
+        requirements={"material": {"name": "Alloy Plate", "quantity": 25, "owned": 0}},
+        craftables={
+            "component": {
+                "name": "Sample Component",
+                "quantity": 1,
+                "owned": 0,
+                "num_crafts": 1,
+            }
+        },
+    )
+
+    page = render_craft_result("Sample Weapon", [plan], item_unique_names=["/sample"])
+    tables = [chunk.split("</tbody>", 1)[0] for chunk in page.split("<tbody>")[1:]]
+
+    assert len(tables) == 3
+    assert page.count('data-wishlist-item="/sample"') == 1
+    assert '<summary style="font-size:1rem">Sample Weapon' in page
+    assert 'class="wishlist-toggle craft-wishlist-toggle"' in page
+    assert "wishlist-row" not in page
+    assert page.index('<span class="dim">(Primary)</span>') < page.index(
+        'data-wishlist-item="/sample"'
+    )
+    assert page.index('data-wishlist-item="/sample"') < page.index("</summary>")
+
+
+def test_craft_wishlist_has_persistent_storage_and_blueprints_materials_table():
+    page = render_craft_wishlist()
+
+    assert "localStorage.setItem(storageKey" in page
+    assert 'heading.textContent = "Blueprints & Materials"' in page
+    assert "/craft/wishlist-data?" in page
+    assert 'entry.missing === 0 ? " green" : " red"' in page
+
+
+def test_craft_wishlist_data_uses_current_plans_and_ignores_unknown_items(monkeypatch):
+    from warframe_profile.presenter import web_server
+
+    plan = SimpleNamespace(
+        name="Lato Prime",
+        requirements={
+            "/lotus/resources/nano": {"name": "Nano Spores", "quantity": 40, "owned": 10},
+            "/lotus/recipes/lato": {"name": "Lato Prime Blueprint", "quantity": 1, "owned": 0},
+            "/lotus/resources/forma": {"name": "Forma", "quantity": 1, "owned": 0},
+        },
+        craftables={
+            "/lotus/components/lato": {"name": "Lato Prime Barrel", "quantity": 1, "owned": 0},
+        },
+    )
+    item_data = SimpleNamespace(
+        item=lambda un: {"uniqueName": un} if un == "/valid" else None,
+        craft_plan=lambda un, _inventory, max_depth: plan,
+    )
+    monkeypatch.setattr(web_server._cache, "item_data", item_data)
+    monkeypatch.setattr(web_server._cache, "inventory", object())
+    handler = _bare_handler(web_server)
+    responses = []
+    handler._json = lambda code, data: responses.append((code, data))
+
+    handler._handle_craft_wishlist(
+        "/wishlist-data",
+        {"item": ["/valid", "/valid", "/unknown"]},
+    )
+
+    assert len(responses) == 1
+    code, rows = responses[0]
+    assert code == 200
+    assert len(rows) == 1
+    assert rows[0]["name"] == "Lato Prime"
+    assert [entry["kind"] for entry in rows[0]["entries"]] == [
+        "Material",
+        "Blueprint",
+        "Material",
+    ]
+    forma = next(entry for entry in rows[0]["entries"] if entry["name"] == "Forma")
+    assert forma["kind"] == "Material"
+    assert "Lato Prime Barrel" not in {entry["name"] for entry in rows[0]["entries"]}
 
 
 def test_crafting_list_is_alphabetical_and_shows_owned_relic_drops():
@@ -870,9 +986,7 @@ def test_crafting_list_is_alphabetical_and_shows_owned_relic_drops():
             },
         },
     )
-    owned_relic_drops = {
-        "Ash Prime Chassis Blueprint": [("Lith A1", 2, "Lith", "Common")]
-    }
+    owned_relic_drops = {"Ash Prime Chassis Blueprint": [("Lith A1", 2, "Lith", "Common")]}
 
     page = render_craft_result("Ash Prime", [plan], owned_relic_drops)
 

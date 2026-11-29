@@ -88,8 +88,9 @@ def build_recipes_by_result(db: dict) -> dict:
     by_result: dict = {}
     for key, val in db.get("recipes", {}).items():
         rt = val.get("resultType")
-        if rt and rt not in by_result:
-            by_result[rt.lower()] = {
+        rt_lower = rt.lower() if rt else ""
+        if rt_lower and rt_lower not in by_result:
+            by_result[rt_lower] = {
                 "_recipeKey": key,
                 "ingredients": val.get("ingredients", []),
                 "num": val.get("num", 1) or 1,

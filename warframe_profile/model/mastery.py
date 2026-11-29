@@ -393,11 +393,7 @@ def _source_by_category(item: dict) -> str:
             else "Drops / special source"
         )
     if cat in ("Sentinels", "Pets"):
-        return (
-            "Market Blueprint (Credits)"
-            if item.get("bpCost") is not None
-            else "Various sources"
-        )
+        return "Market Blueprint (Credits)" if item.get("bpCost") is not None else "Various sources"
     if cat in _ARCHWING_CATEGORIES:
         return "Dojo Research"
     return "Various"
@@ -508,10 +504,16 @@ def _classify_mastery_item(item: dict, inventory: Inventory) -> tuple[str, int]:
     assembled item's ``ModularParts`` references them.
     """
     un = item["uniqueName"].lower()
+    modular_component = _is_modular_component(item)
     owned_now = inventory.owns_masterable(
         item,
-        modular_component=_is_modular_component(item),
+        modular_component=modular_component,
     )
+    if not modular_component:
+        # ``owns_masterable`` covers the normal equipment sections and pending
+        # foundry results. Also honor the inventory-wide ownership count so an
+        # owned copy recorded in another section cannot leak into Missing Parts.
+        owned_now = owned_now or inventory.is_owned(un)
 
     if un not in inventory.mastered:
         if owned_now:
@@ -647,6 +649,7 @@ class MasteryRow:
     category: str
     mr: int
     source: str
+    unique_name: str = ""
 
 
 @dataclass
@@ -735,6 +738,7 @@ def _mastery_row(item: dict) -> MasteryRow:
         category=item.get("category", ""),
         mr=_item_mr(item),
         source=_item_source(item),
+        unique_name=item.get("uniqueName", ""),
     )
 
 

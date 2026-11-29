@@ -17,6 +17,7 @@ are computed lazily when first requested.
 
 import html
 import http.server
+import json
 import os
 import signal
 import socketserver
@@ -39,6 +40,7 @@ from warframe_profile.view.web.templates import (
     render_cleanup_sell,
     render_craft,
     render_craft_result,
+    render_craft_wishlist,
     render_ducats,
     render_home,
     render_mastery_missing_parts,
@@ -234,6 +236,16 @@ class WarframeHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code: int, data):
+        """Send *data* as a JSON response."""
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _redirect(self, path: str):
         """Send a 302 redirect to *path*."""
         self.send_response(302)
@@ -328,12 +340,63 @@ class WarframeHandler(http.server.BaseHTTPRequestHandler):
                 item_data.craft_plan(match["uniqueName"], inventory, max_depth=3)
                 for match in matches[:5]
             ]
-            self._html(200, render_craft_result(query, plans, inventory.owned_relic_drops))
+            self._html(
+                200,
+                render_craft_result(
+                    query,
+                    plans,
+                    inventory.owned_relic_drops,
+                    [match["uniqueName"] for match in matches[:5]],
+                ),
+            )
         else:
             self._html(
                 200,
                 render_craft(query, error=f'No results for "{query}"'),
             )
+
+    def _handle_craft_wishlist(self, subpath: str, params: dict[str, list[str]]):
+        """Serve the wishlist page or current crafting data for saved item IDs."""
+        if subpath == "/wishlist":
+            self._html(200, render_craft_wishlist())
+            return
+        if subpath != "/wishlist-data":
+            self._not_found()
+            return
+
+        item_data = _require_item_data()
+        inventory = _require_inventory()
+        rows = []
+        seen = set()
+        for unique_name in params.get("item", []):
+            item_key = unique_name.lower()
+            if item_key in seen:
+                continue
+            seen.add(item_key)
+            item = item_data.item(unique_name)
+            if item is None:
+                continue
+            plan = item_data.craft_plan(unique_name, inventory, max_depth=3)
+            entries = []
+            for key, value in plan.requirements.items():
+                name = value["name"]
+                entries.append(
+                    {
+                        "key": key,
+                        "name": name,
+                        "kind": "Blueprint" if "blueprint" in name.casefold() else "Material",
+                        "quantity": value["quantity"],
+                        "owned": value["owned"],
+                    }
+                )
+            rows.append(
+                {
+                    "uniqueName": unique_name,
+                    "name": plan.name,
+                    "entries": entries,
+                }
+            )
+        self._json(200, rows)
 
     def _handle_weapon_chains(self):
         """Serve the weapon upgrade chains view."""
@@ -460,6 +523,8 @@ class WarframeHandler(http.server.BaseHTTPRequestHandler):
                 self._handle_ducats(path.removeprefix("/ducats"))
             elif path.startswith("/relics"):
                 self._handle_relics(path.removeprefix("/relics"))
+            elif path.startswith("/craft/"):
+                self._handle_craft_wishlist(path.removeprefix("/craft"), params)
             elif path == "/craft":
                 self._handle_craft((params.get("q") or [""])[0].strip())
             elif path == "/weapon-chains":

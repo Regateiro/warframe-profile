@@ -66,6 +66,64 @@ def _item_data(*, with_component: bool = False) -> ItemData:
     return ItemData.from_raw(raw)
 
 
+def test_duplicate_recipe_results_keep_the_first_case_normalized_mapping():
+    duplicate_blueprint = "/Lotus/Types/Recipes/Weapons/OtherComponentBlueprint"
+    item_data = ItemData.from_raw(
+        {
+            "items": [
+                {
+                    "uniqueName": _ROOT,
+                    "name": "Test Weapon",
+                    "category": "Primary",
+                    "_source": "weapons",
+                },
+                {
+                    "uniqueName": _COMPONENT,
+                    "name": "Test Component",
+                    "category": "Components",
+                    "_source": "resources",
+                },
+                {
+                    "uniqueName": _MATERIAL,
+                    "name": "Orokin Cell",
+                    "category": "Resources",
+                    "_source": "resources",
+                },
+            ],
+            "recipes": {
+                _ROOT_BLUEPRINT: {
+                    "resultType": _ROOT,
+                    "ingredients": [{"ItemType": _COMPONENT, "ItemCount": 1}],
+                    "num": 1,
+                    "consumeOnUse": True,
+                },
+                _COMPONENT_BLUEPRINT: {
+                    "resultType": _COMPONENT,
+                    "ingredients": [{"ItemType": _MATERIAL, "ItemCount": 2}],
+                    "num": 1,
+                    "consumeOnUse": True,
+                },
+                duplicate_blueprint: {
+                    "resultType": _COMPONENT,
+                    "ingredients": [{"ItemType": _MATERIAL, "ItemCount": 2}],
+                    "num": 1,
+                    "consumeOnUse": True,
+                },
+            },
+            "dict": {},
+        }
+    )
+    inventory = Inventory(
+        {"Recipes": [{"ItemType": _COMPONENT_BLUEPRINT, "ItemCount": 1}]},
+        item_data,
+    )
+
+    plan = item_data.craft_plan(_ROOT, inventory, max_depth=3)
+
+    assert plan.requirements[_COMPONENT_BLUEPRINT.lower()]["owned"] == 1
+    assert duplicate_blueprint.lower() not in plan.requirements
+
+
 def test_craft_plan_shows_owned_root_blueprint():
     item_data = _item_data()
     inventory = Inventory(
@@ -91,26 +149,35 @@ def test_craft_plan_shows_owned_root_blueprint():
 
 
 @pytest.mark.parametrize(
-    ("name", "unique_name", "blueprint"),
+    ("name", "unique_name", "blueprint", "category"),
     [
         (
             "Fieldron",
             "/Lotus/Types/Items/Research/EnergyComponent",
             "/Lotus/Types/Items/Research/EnergyComponentBlueprint",
+            "Resources",
         ),
         (
             "Mutagen Mass",
             "/Lotus/Types/Items/Research/BioComponent",
             "/Lotus/Types/Items/Research/BioComponentBlueprint",
+            "Resources",
         ),
         (
             "Detonite Injector",
             "/Lotus/Types/Items/Research/ChemComponent",
             "/Lotus/Types/Items/Research/ChemComponentBlueprint",
+            "Resources",
+        ),
+        (
+            "Forma",
+            "/Lotus/Types/Items/MiscItems/Forma",
+            "/Lotus/Types/Recipes/Components/FormaBlueprint",
+            "Misc",
         ),
     ],
 )
-def test_invasion_research_resources_stay_as_materials(name, unique_name, blueprint):
+def test_resource_transforms_stay_as_materials(name, unique_name, blueprint, category):
     item_data = ItemData.from_raw(
         {
             "items": [
@@ -123,7 +190,7 @@ def test_invasion_research_resources_stay_as_materials(name, unique_name, bluepr
                 {
                     "uniqueName": unique_name,
                     "name": name,
-                    "category": "Resources",
+                    "category": category,
                     "_source": "resources",
                 },
             ],
